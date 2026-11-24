@@ -1,13 +1,10 @@
-import axios from "axios";
 import { create } from "zustand";
 import { type User } from "@server/schemas/users";
-import { setSession } from "../services/jwt.service";
+import { client, setSessionExpiredHandler } from "../lib/api/client";
 
 export type SafeUser = Omit<User, "password">;
 
-const API_BASE = import.meta.env.DEV
-  ? "http://localhost:3333"
-  : "https://visioncoding.up.railway.app";
+type AuthResponse = { result?: { user: SafeUser | null } };
 
 const useAuthStore = create<{
   user: SafeUser | null;
@@ -16,28 +13,26 @@ const useAuthStore = create<{
   setUser: (args: SafeUser) => void;
   logoutService: () => void;
   loginService: (email: string, password: string) => void;
-}>((set, get) => ({
+  loginWithToken: () => Promise<void>;
+}>((set) => ({
   user: null,
   authLoading: false,
   tokenLoading: true,
   setUser: (args) => set({ user: args }),
   logoutService: () => {
-    setSession(null);
     set({ user: null, authLoading: false, tokenLoading: false });
+    client.api.v0.user.logout.$post().catch(() => {});
   },
   loginService: async (email, password) => {
     set({ authLoading: true });
     try {
-      const res = await axios.post(`${API_BASE}/api/v0/user/login`, {
-        email,
-        password,
+      const res = await client.api.v0.user.login.$post({
+        json: { email, password },
       });
-      if (res.data.result?.user && res.data.result?.token) {
-        setSession(res.data.result?.token);
-        set({ user: res.data.result?.user, authLoading: false });
-      } else {
-        set({ authLoading: false, user: null });
-      }
+      const data = res.ok
+        ? ((await res.json()) as unknown as AuthResponse)
+        : null;
+      set({ user: data?.result?.user ?? null, authLoading: false });
     } catch (err) {
       console.log(err);
       set({ authLoading: false });
@@ -45,18 +40,24 @@ const useAuthStore = create<{
   },
   loginWithToken: async () => {
     try {
-      const res = await axios.post(`${API_BASE}/api/v0/user/validation`);
-      if (res.data.result?.user && res.data.result?.token) {
-        setSession(res.data.result?.token);
-        set({ user: res.data.result?.user, tokenLoading: false });
-      } else {
-        set({ tokenLoading: false, user: null });
-      }
+      const res = await client.api.v0.user.me.$get();
+      const data = res.ok
+        ? ((await res.json()) as unknown as AuthResponse)
+        : null;
+      set({ user: data?.result?.user ?? null, tokenLoading: false });
     } catch (err) {
       console.log(err);
-      get().logoutService();
+      set({ user: null, tokenLoading: false });
     }
   },
 }));
+
+setSessionExpiredHandler(() =>
+  useAuthStore.setState({
+    user: null,
+    authLoading: false,
+    tokenLoading: false,
+  }),
+);
 
 export default useAuthStore;

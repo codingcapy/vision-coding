@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { randomUUIDv7 } from "bun";
 import { requireUser, verifyPassword } from "./utils";
+import { issueSession, revokeAllUserTokens } from "./session";
 
 const scryptAsync = promisify(scrypt);
 
@@ -130,7 +131,7 @@ export const usersRouter = new Hono()
         updateValues.currentPassword,
       );
       if (!isCurrentPasswordValid) {
-        throw new HTTPException(401, {
+        throw new HTTPException(403, {
           message: "Current password is incorrect",
         });
       }
@@ -148,6 +149,15 @@ export const usersRouter = new Hono()
           cause: updateError,
         });
       }
-      return c.json({ user: updateResult[0] }, 200);
+      const updatedUser = updateResult[0];
+      if (!updatedUser) {
+        throw new HTTPException(500, {
+          message: "Error while updating password",
+        });
+      }
+      await revokeAllUserTokens(decodedUser.id);
+      await issueSession(c, updatedUser);
+      const { password: _password, ...safeUser } = updatedUser;
+      return c.json({ user: safeUser }, 200);
     },
   );

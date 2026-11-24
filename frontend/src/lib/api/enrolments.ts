@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { type ArgumentTypes, client, type ExtractData } from "./client";
+import useAuthStore from "../../store/AuthStore";
 
 type CreateEnrolmentArgs = ArgumentTypes<
   typeof client.api.v0.enrolments.$post
@@ -53,22 +54,12 @@ type UpdateEnrolmentArgs = ArgumentTypes<
 //   };
 // }
 
-const TOKEN_KEY = "jwt_access_token";
-
-export function getSession() {
-  return localStorage.getItem(TOKEN_KEY);
-}
-
 export type EnrolmentsCursor = {
   enrolmentId: number;
 } | null;
 
 async function createEnrolment(args: CreateEnrolmentArgs) {
-  const token = getSession();
-  const res = await client.api.v0.enrolments.$post(
-    { json: args },
-    token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
-  );
+  const res = await client.api.v0.enrolments.$post({ json: args });
   if (!res.ok) {
     let errorMessage =
       "There was an issue creating your enrolment :( We'll look into it ASAP!";
@@ -113,19 +104,9 @@ export const useCreateEnrolmentMutation = (
 };
 
 async function getEnrolment(course: string) {
-  const token = getSession();
-  const res = await client.api.v0.enrolments[":course"].$get(
-    {
-      param: { course: course.toString() },
-    },
-    token
-      ? {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      : undefined,
-  );
+  const res = await client.api.v0.enrolments[":course"].$get({
+    param: { course: course.toString() },
+  });
   if (!res.ok) {
     throw new Error("Error getting post by id");
   }
@@ -137,23 +118,13 @@ export const getEnrolmentQueryOptions = (course: string) =>
   queryOptions({
     queryKey: ["enrolment", course],
     queryFn: () => getEnrolment(course),
-    enabled: !!getSession(),
+    enabled: !!useAuthStore.getState().user,
   });
 
 async function getEnrolments(cursor?: number) {
-  const token = getSession();
-  const res = await client.api.v0.enrolments.$get(
-    {
-      query: cursor !== undefined ? { cursor: cursor.toString() } : {},
-    },
-    token
-      ? {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      : undefined,
-  );
+  const res = await client.api.v0.enrolments.$get({
+    query: cursor !== undefined ? { cursor: cursor.toString() } : {},
+  });
   if (!res.ok) {
     throw new Error("Error getting enrolments");
   }
@@ -173,19 +144,9 @@ export const getEnrolmentsInfiniteQueryOptions = () =>
   });
 
 async function getAdminEnrolments(cursor?: number) {
-  const token = getSession();
-  const res = await client.api.v0.enrolments.all.$get(
-    {
-      query: cursor !== undefined ? { cursor: cursor.toString() } : {},
-    },
-    token
-      ? {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      : undefined,
-  );
+  const res = await client.api.v0.enrolments.all.$get({
+    query: cursor !== undefined ? { cursor: cursor.toString() } : {},
+  });
   if (!res.ok) {
     throw new Error("Error getting all enrolments");
   }
@@ -205,17 +166,7 @@ export const getAdminEnrolmentsInfiniteQueryOptions = () =>
   });
 
 async function UpdateEnrolment(args: UpdateEnrolmentArgs) {
-  const token = getSession();
-  const res = await client.api.v0.enrolments.update.$post(
-    { json: args },
-    token
-      ? {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      : undefined,
-  );
+  const res = await client.api.v0.enrolments.update.$post({ json: args });
 }
 
 export const useUpdateEnrolmentMutation = (

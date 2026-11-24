@@ -5,7 +5,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import useAuthStore from "../../store/AuthStore";
-import { getSession } from "./enrolments";
 
 type CreateUserArgs = ArgumentTypes<
   typeof client.api.v0.users.$post
@@ -57,17 +56,7 @@ export const useCreateUserMutation = (onError?: (message: string) => void) => {
 };
 
 async function UpdatePassword(args: UpdatePasswordArgs) {
-  const token = getSession();
-  const res = await client.api.v0.users.update.password.$post(
-    { json: args },
-    token
-      ? {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      : undefined,
-  );
+  const res = await client.api.v0.users.update.password.$post({ json: args });
   if (!res.ok) {
     let errorMessage =
       "There was an issue updating your password :( We'll look into it ASAP!";
