@@ -35,6 +35,7 @@ app.use(
   rateLimiter({
     windowMs: 60 * 60 * 1000,
     limit: 10,
+    skip: () => process.env.E2E === "true",
     keyGenerator: getClientIp,
   }),
 );
@@ -43,6 +44,7 @@ app.use(
   rateLimiter({
     windowMs: 60 * 60 * 1000,
     limit: 5,
+    skip: () => process.env.E2E === "true",
     keyGenerator: getClientIp,
   }),
 );
