@@ -7,6 +7,7 @@ import {
   integer,
   pgEnum,
   check,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { InferSelectModel } from "drizzle-orm";
 import { sql } from "drizzle-orm";
@@ -47,6 +48,9 @@ export const enrolments = pgTable(
   },
   (table) => [
     index("enrolments_user_id_idx").on(table.userId),
+    uniqueIndex("enrolments_user_course_active_idx")
+      .on(table.userId, table.course)
+      .where(sql`${table.status} <> 'cancelled'`),
     check(
       "progress_range",
       sql`${table.progress} >= 0 AND ${table.progress} <= 100`,

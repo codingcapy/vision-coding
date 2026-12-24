@@ -12,32 +12,40 @@ import { useState } from "react";
 
 export function CourseContent(props: { course: Course }) {
   const Icon = props.course.icon;
-  const {
-    data: enrolment,
-    isLoading: enrolmentLoading,
-    error: enrolmentError,
-  } = useQuery(getEnrolmentQueryOptions(props.course.subpath));
-  const { user } = useAuthStore();
-  const [notification, setNotification] = useState("");
+  const { data: enrolment, isLoading: enrolmentLoading } = useQuery(
+    getEnrolmentQueryOptions(props.course.subpath),
+  );
+  const { user, tokenLoading } = useAuthStore();
   const {
     mutate: createEnrolment,
     isPending: createEnrolmentPending,
+    isSuccess: createEnrolmentSuccess,
     error: createEnrolmentError,
+    variables: createEnrolmentVariables,
   } = useCreateEnrolmentMutation();
   const navigate = useNavigate();
+  const isThisCourseAttempt =
+    createEnrolmentVariables?.course === props.course.subpath;
+  const buttonDisabled =
+    tokenLoading ||
+    (!!user && (enrolmentLoading || createEnrolmentPending || !!enrolment));
+  const buttonLabel = tokenLoading
+    ? "Loading..."
+    : !user
+      ? "Enrol Now"
+      : enrolmentLoading
+        ? "Loading..."
+        : createEnrolmentPending
+          ? "Enrolling..."
+          : enrolment
+            ? "Enrolled"
+            : "Enrol Now";
 
   function handleSubmit() {
+    if (tokenLoading) return;
     if (!user) return navigate({ to: "/login" });
     if (createEnrolmentPending || enrolment) return;
-    createEnrolment(
-      {
-        course: props.course.subpath,
-      },
-      {
-        onSuccess: () =>
-          setNotification("You have successfully enrolled into this course!"),
-      },
-    );
+    createEnrolment({ course: props.course.subpath });
   }
 
   return (
@@ -69,19 +77,21 @@ export function CourseContent(props: { course: Course }) {
         </div>
         <button
           onClick={handleSubmit}
-          disabled={!!user && (!!enrolment || createEnrolmentPending)}
-          className={`${user && (enrolment || createEnrolmentPending) ? "bg-[#626262] cursor-not-allowed" : "bg-blue-500 cursor-pointer hover:bg-blue-400"} px-3 py-2 my-5 rounded-xl font-bold text-2xl transition-all ease-in-out duration-300`}
+          disabled={buttonDisabled}
+          className={`${buttonDisabled ? "bg-[#626262] cursor-not-allowed" : "bg-blue-500 cursor-pointer hover:bg-blue-400"} px-3 py-2 my-5 rounded-xl font-bold text-2xl transition-all ease-in-out duration-300`}
         >
-          {user
-            ? enrolmentLoading
-              ? "Loading..."
-              : createEnrolmentPending
-                ? "Enrolling..."
-                : enrolment
-                  ? "Enrolled"
-                  : "Enrol Now"
-            : "Enrol Now"}
+          {buttonLabel}
         </button>
+        {createEnrolmentSuccess && isThisCourseAttempt && (
+          <div role="status" className="text-green-500 mb-2">
+            You have successfully enrolled into this course!
+          </div>
+        )}
+        {createEnrolmentError && isThisCourseAttempt && (
+          <div role="alert" className="text-red-500 mb-2">
+            {createEnrolmentError.message}
+          </div>
+        )}
         {enrolment && (
           <div>
             Go to your{" "}

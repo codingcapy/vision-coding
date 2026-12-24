@@ -13,7 +13,7 @@ export const Route = createFileRoute("/profile")({
 });
 
 function ProfilePage() {
-  const { user } = useAuthStore();
+  const { user, tokenLoading } = useAuthStore();
   const navigate = useNavigate();
   const {
     data: enrolmentsData,
@@ -77,8 +77,8 @@ function ProfilePage() {
   }, [fetchNextEnrolmentsPageCallback]);
 
   useEffect(() => {
-    if (!user) navigate({ to: "/" });
-  }, [user]);
+    if (!tokenLoading && !user) navigate({ to: "/" });
+  }, [user, tokenLoading, navigate]);
 
   return (
     <div className="bg-[radial-gradient(circle_500px_at_top_left,#27505d,black)] md:bg-[radial-gradient(circle_900px_at_top_left,#27505d,black)] text-white min-h-screen p-2">

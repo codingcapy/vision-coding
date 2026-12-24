@@ -15,67 +15,37 @@ type UpdateEnrolmentArgs = ArgumentTypes<
   typeof client.api.v0.enrolments.update.$post
 >[0]["json"];
 
-// type AdminEnrolment = {
-//   username: string;
-//   email: string;
-//   enrolmentId: number;
-//   userId: string;
-//   course:
-//     | "python1"
-//     | "python2"
-//     | "frontend1"
-//     | "frontend2"
-//     | "backend1"
-//     | "backend2"
-//     | "practicum"
-//     | "datacomm"
-//     | "comparch";
-//   status: "pending" | "active" | "completed" | "cancelled";
-//   startedAt: Date | null;
-//   endedAt: Date | null;
-//   progress: number;
-//   createdAt: Date;
-// };
-
-// type SerializeEnrolment = Extract<
-//   ExtractData<
-//     Awaited<ReturnType<(typeof client.api.v0.enrolments.all)["$get"]>>
-//   >,
-//   { enrolments: any[] }
-// >["enrolments"][number];
-
-// export function mapSerializedFinancialGoalToSchema(
-//   serialized: SerializeEnrolment,
-// ): AdminEnrolment {
-//   return {
-//     ...serialized,
-//     startedAt: new Date(serialized.startedAt),
-//     endedAt: new Date(serialized.endedAt),
-//   };
-// }
-
 export type EnrolmentsCursor = {
   enrolmentId: number;
 } | null;
 
+const currentUserId = () => useAuthStore.getState().user?.userId ?? null;
+
+async function readErrorMessage(
+  res: Pick<Response, "status" | "text">,
+  fallback: string,
+) {
+  if (res.status >= 500) return fallback;
+  const body = await res.text().catch(() => "");
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed && typeof parsed === "object" && "message" in parsed)
+      return String(parsed.message);
+  } catch {
+    if (body) return body;
+  }
+  return fallback;
+}
+
 async function createEnrolment(args: CreateEnrolmentArgs) {
   const res = await client.api.v0.enrolments.$post({ json: args });
   if (!res.ok) {
-    let errorMessage =
-      "There was an issue creating your enrolment :( We'll look into it ASAP!";
-    try {
-      const errorResponse = await res.json();
-      if (
-        errorResponse &&
-        typeof errorResponse === "object" &&
-        "message" in errorResponse
-      ) {
-        errorMessage = String(errorResponse.message);
-      }
-    } catch (error) {
-      console.error("Failed to parse error response:", error);
-    }
-    throw new Error(errorMessage);
+    throw new Error(
+      await readErrorMessage(
+        res,
+        "There was an issue creating your enrolment :( We'll look into it ASAP!",
+      ),
+    );
   }
   const result = await res.json();
   if (!result.enrolment) {
@@ -90,16 +60,20 @@ export const useCreateEnrolmentMutation = (
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: createEnrolment,
-    onSettled: (_data, _error, variables) => {
+    onSuccess: (enrolment) => {
+      queryClient.setQueryData(
+        getEnrolmentQueryOptions(enrolment.course).queryKey,
+        enrolment,
+      );
+    },
+    onError: (error, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["enrolment", variables.course],
+        queryKey: getEnrolmentQueryOptions(variables.course).queryKey,
       });
+      onError?.(error.message);
     },
-    onError: (error) => {
-      if (onError) {
-        onError(error.message);
-      }
-    },
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ["enrolments"] }),
   });
 };
 
@@ -108,7 +82,7 @@ async function getEnrolment(course: string) {
     param: { course: course.toString() },
   });
   if (!res.ok) {
-    throw new Error("Error getting post by id");
+    throw new Error("Error getting enrolment");
   }
   const { enrolment } = await res.json();
   return enrolment ?? null;
@@ -116,9 +90,9 @@ async function getEnrolment(course: string) {
 
 export const getEnrolmentQueryOptions = (course: string) =>
   queryOptions({
-    queryKey: ["enrolment", course],
+    queryKey: ["enrolment", currentUserId(), course],
     queryFn: () => getEnrolment(course),
-    enabled: !!useAuthStore.getState().user,
+    enabled: currentUserId() !== null,
   });
 
 async function getEnrolments(cursor?: number) {
@@ -137,8 +111,9 @@ async function getEnrolments(cursor?: number) {
 
 export const getEnrolmentsInfiniteQueryOptions = () =>
   infiniteQueryOptions({
-    queryKey: ["enrolments"],
+    queryKey: ["enrolments", "mine", currentUserId()],
     queryFn: ({ pageParam }) => getEnrolments(pageParam),
+    enabled: currentUserId() !== null,
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
@@ -159,14 +134,21 @@ async function getAdminEnrolments(cursor?: number) {
 
 export const getAdminEnrolmentsInfiniteQueryOptions = () =>
   infiniteQueryOptions({
-    queryKey: ["enrolments", "all"],
+    queryKey: ["enrolments", "all", currentUserId()],
     queryFn: ({ pageParam }) => getAdminEnrolments(pageParam),
+    enabled: currentUserId() !== null,
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
 
-async function UpdateEnrolment(args: UpdateEnrolmentArgs) {
+async function updateEnrolment(args: UpdateEnrolmentArgs) {
   const res = await client.api.v0.enrolments.update.$post({ json: args });
+  if (!res.ok) {
+    throw new Error(
+      await readErrorMessage(res, "Error while updating enrolment"),
+    );
+  }
+  return (await res.json()).enrolment;
 }
 
 export const useUpdateEnrolmentMutation = (
@@ -174,8 +156,8 @@ export const useUpdateEnrolmentMutation = (
 ) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: UpdateEnrolment,
-    onSettled: (data) => {
+    mutationFn: updateEnrolment,
+    onSettled: () => {
       queryClient.invalidateQueries({
         queryKey: ["enrolments"],
       });

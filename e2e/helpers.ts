@@ -31,19 +31,78 @@ export async function createUserViaApi(
   expect(res.status()).toBe(200);
 }
 
-export async function setUserStatus(email: string, status: string) {
+async function withDb<T>(fn: (client: pg.Client) => Promise<T>) {
   const client = new pg.Client({
     connectionString: process.env.E2E_CONNECTIONSTRING,
   });
   await client.connect();
   try {
-    await client.query("update users set status = $1 where email = $2", [
-      status,
-      email,
-    ]);
+    return await fn(client);
   } finally {
     await client.end();
   }
+}
+
+export async function setUserStatus(email: string, status: string) {
+  await withDb((client) =>
+    client.query("update users set status = $1 where email = $2", [
+      status,
+      email,
+    ]),
+  );
+}
+
+// Call before logging in: the role is baked into the JWT at login.
+export async function setUserRole(email: string, role: string) {
+  await withDb((client) =>
+    client.query("update users set role = $1 where email = $2", [role, email]),
+  );
+}
+
+// Assumes the users PK column is `user_id`. Returns the new enrolment ids.
+export async function seedEnrolments(
+  email: string,
+  course: string,
+  count: number,
+  status: "pending" | "active" | "completed" | "cancelled" = "cancelled",
+) {
+  return withDb(async (client) => {
+    const res = await client.query<{ enrolment_id: number }>(
+      `insert into enrolments (user_id, course, status)
+       select u.user_id, $2::course, $3::status
+       from users u cross join generate_series(1, $4::int)
+       where u.email = $1
+       returning enrolment_id`,
+      [email, course, status, count],
+    );
+    return res.rows.map((row: { enrolment_id: number }) => row.enrolment_id);
+  });
+}
+
+export async function loginViaApi(
+  request: APIRequestContext,
+  creds: { email: string; password: string },
+) {
+  const res = await request.post(`${API}/user/login`, { data: creds });
+  expect(res.status()).toBe(200);
+  expect((await res.json()).result.user).not.toBeNull();
+}
+
+// Pass `context.request` so the browser context shares the session cookies.
+export async function createLoggedInUser(request: APIRequestContext) {
+  const user = uniqueUser();
+  await createUserViaApi(request, user);
+  await loginViaApi(request, user);
+  return user;
+}
+
+export async function enrolViaApi(request: APIRequestContext, course: string) {
+  const res = await request.post(`${API}/enrolments`, { data: { course } });
+  expect(res.status()).toBe(200);
+  return (await res.json()).enrolment as {
+    enrolmentId: number;
+    status: string;
+  };
 }
 
 export async function loginViaUi(
@@ -54,6 +113,13 @@ export async function loginViaUi(
   await page.getByPlaceholder("Email").fill(creds.email);
   await page.getByPlaceholder("Password").fill(creds.password);
   await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+// Call on a page that shows the header with the username (not with the user menu already open).
+export async function logoutViaUi(page: Page, user: TestUser) {
+  await page.getByText(user.username, { exact: true }).click();
+  await page.getByText("Log out", { exact: true }).click();
+  await expectLoggedOut(page);
 }
 
 export async function getAuthCookies(context: BrowserContext) {

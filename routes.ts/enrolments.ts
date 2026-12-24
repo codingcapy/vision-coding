@@ -2,7 +2,6 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import z from "zod";
-import jwt from "jsonwebtoken";
 import { db } from "../db";
 import { mightFail } from "might-fail";
 import {
@@ -24,54 +23,39 @@ const getEnrolmentsSchema = z.object({
 });
 
 const updateEnrolmentSchema = z.object({
-  enrolmentId: z.number(),
+  enrolmentId: z.number().int(),
   course: z.enum(courseEnum.enumValues).optional(),
   status: z.enum(statusEnum.enumValues).optional(),
   createdAt: z.coerce.date().optional(),
   startedAt: z.coerce.date().nullable().optional(),
   endedAt: z.coerce.date().nullable().optional(),
-  progress: z.number().optional(),
+  progress: z.number().int().min(0).max(100).optional(),
 });
+
+function isUniqueViolation(error: unknown) {
+  const e = error as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
+}
 
 export const enrolmentsRouter = new Hono()
   .post("/", zValidator("json", createEnrolmentSchema), async (c) => {
     const decodedUser = requireUser(c);
     const insertValues = c.req.valid("json");
-    const { error: enrolmentQueryError, result: enrolmentQueryResult } =
-      await mightFail(
-        db
-          .select()
-          .from(enrolmentsTable)
-          .where(
-            and(
-              eq(enrolmentsTable.course, insertValues.course),
-              eq(enrolmentsTable.userId, decodedUser.id),
-              ne(enrolmentsTable.status, "cancelled"),
-            ),
-          ),
-      );
-    if (enrolmentQueryError)
-      throw new HTTPException(500, {
-        message: "error while querying enrolment",
-        cause: enrolmentQueryError,
-      });
-    if (enrolmentQueryResult.length > 0)
-      throw new HTTPException(409, { message: "Already enrolled" });
     const { error: enrolmentInsertError, result: enrolmentInsertResult } =
       await mightFail(
         db
           .insert(enrolmentsTable)
           .values({ ...insertValues, userId: decodedUser.id })
+          .onConflictDoNothing()
           .returning(),
       );
-    if (enrolmentInsertError || !enrolmentInsertResult[0]) {
-      console.log("Error while creating enrolment");
-      console.log(enrolmentInsertError);
+    if (enrolmentInsertError)
       throw new HTTPException(500, {
         message: "Error while creating enrolment",
         cause: enrolmentInsertError,
       });
-    }
+    if (!enrolmentInsertResult[0])
+      throw new HTTPException(409, { message: "Already enrolled" });
     return c.json({ enrolment: enrolmentInsertResult[0] }, 200);
   })
   .get("/", zValidator("query", getEnrolmentsSchema), async (c) => {
@@ -168,6 +152,8 @@ export const enrolmentsRouter = new Hono()
     if (decodedUser.role !== "admin")
       throw new HTTPException(403, { message: "Forbidden" });
     const { enrolmentId, ...updateValues } = c.req.valid("json");
+    if (Object.values(updateValues).every((v) => v === undefined))
+      throw new HTTPException(400, { message: "No fields to update" });
     const { result: updateEnrolmentResult, error: updateEnrolmentError } =
       await mightFail(
         db
@@ -176,10 +162,17 @@ export const enrolmentsRouter = new Hono()
           .where(eq(enrolmentsTable.enrolmentId, enrolmentId))
           .returning(),
       );
-    if (updateEnrolmentError || !updateEnrolmentResult[0])
+    if (updateEnrolmentError) {
+      if (isUniqueViolation(updateEnrolmentError))
+        throw new HTTPException(409, {
+          message: "An active enrolment for this course already exists",
+        });
       throw new HTTPException(500, {
         message: "Error while updating enrolment",
         cause: updateEnrolmentError,
       });
+    }
+    if (!updateEnrolmentResult[0])
+      throw new HTTPException(404, { message: "Enrolment not found" });
     return c.json({ enrolment: updateEnrolmentResult[0] }, 200);
   });

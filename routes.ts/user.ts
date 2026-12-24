@@ -15,6 +15,7 @@ import {
   issueSession,
   revokeFamily,
 } from "./session";
+import { HTTPException } from "hono/http-exception";
 
 const REUSE_GRACE_MS = 10_000;
 
@@ -48,6 +49,7 @@ export const userRouter = new Hono()
       await issueSession(c, user);
       return c.json({ result: { user: toSafeUser(user) } });
     } catch (error) {
+      if (error instanceof HTTPException) throw error;
       console.error(error);
       c.status(500);
       return c.json({ message: "Internal Server Error" });

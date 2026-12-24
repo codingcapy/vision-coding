@@ -9,7 +9,7 @@ type MenuMode = "none" | "programs" | "more" | "user";
 
 export function Header() {
   const [showNav, setShowNav] = useState(false);
-  const [menuMode, setMenuMode] = useState("none");
+  const [menuMode, setMenuMode] = useState<MenuMode>("none");
   const menuRef = useRef<HTMLDivElement | null>(null);
   const { logoutService, user } = useAuthStore();
 
@@ -173,7 +173,13 @@ export function Header() {
               <Link to="/profile" onClick={() => setShowNav(false)}>
                 <div className="py-2">{user.username}</div>
               </Link>
-              <div onClick={logoutService} className="bg-red-800 py-2">
+              <div
+                onClick={() => {
+                  logoutService();
+                  setShowNav(false);
+                }}
+                className="bg-red-800 py-2 cursor-pointer"
+              >
                 Log out
               </div>
             </div>
